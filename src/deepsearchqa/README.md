@@ -23,12 +23,12 @@ Scoring in the original benchmark: an LLM autorater (**Gemini 2.5 Flash**, zero-
 
 - **Data loading:** downloads `DSQA-full.csv` from Hugging Face with the Python standard library (no third-party deps); `--source-csv` accepts a local copy. Honors `HF_TOKEN` if set.
 - **Stable task IDs:** `deepsearchqa-000` … `deepsearchqa-899` from CSV row order; `task.toml` name is `google/deepsearchqa__<NNN>`.
-- **Answer type is hidden** from the agent (as the dataset card requires); it is only in `tests/ground_truth.json`, which is not visible during the agent phase.
+- **Answer type is hidden** from the agent (as the dataset card requires); it is only in `tests/ground_truth.json`, which is not visible during the agent phase. It is not written to `task.toml` (keywords or metadata).
 - **Official grader:** `tests/grade.py` embeds the official autorater prompt verbatim and computes per-prompt precision / recall / F1 and the four outcome categories.
 - **Multi-metric reward:** `/logs/verifier/reward.json` contains `reward` (= F1), `f1`, `precision`, `recall`, `fully_correct`, `fully_incorrect`, `partially_correct`, `correct_with_extraneous`. Full judge output is saved to `/logs/verifier/grading_details.json`.
-- **Judge backends (stdlib HTTP):** Gemini API by default (`GEMINI_API_KEY`, model `gemini-2.5-flash`); any OpenAI-compatible endpoint if `DSQA_JUDGE_MODEL` is a non-Gemini model (`OPENAI_API_KEY`, optional `OPENAI_BASE_URL`). Lenient JSON parsing (code fences, trailing commas) and up to 4 retries with backoff.
+- **Judge backends (stdlib HTTP):** Gemini API by default (`GEMINI_API_KEY`, model `gemini-2.5-flash`). The judge model is `DSQA_JUDGE_MODEL` if set, else `JUDGE_MODEL`, else `gemini-2.5-flash`; the same order is used by `grade.py` standalone and by `parity/regrade_harbor.py`. Any OpenAI-compatible endpoint is used if the model is non-Gemini (`OPENAI_API_KEY`, optional `OPENAI_BASE_URL`). Lenient JSON parsing (code fences, trailing commas) and up to 4 retries with backoff.
 - **Fail loudly on judge errors:** if the judge cannot be reached or returns unparseable output after retries, no reward file is written, so the trial shows as an error (resumable) rather than a silent 0.
-- **Oracle without API cost:** a response identical to the gold answer (case/punctuation/whitespace-insensitive) is scored as fully correct without calling the judge. Disable with `DSQA_EXACT_MATCH_SHORTCUT=0`.
+- **Oracle without API cost (opt-in):** with `DSQA_EXACT_MATCH_SHORTCUT=1`, a response identical to the gold answer (ignoring only case and whitespace) is scored as fully correct without calling the judge. It is off by default, so every agent answer goes to the judge; turn it on only for oracle runs.
 - **Parity split:** `--split parity` generates a deterministic subset (default 100 prompts, seed 42) stratified by `problem_category` × `answer_type`.
 - **Internet access:** tasks use Harbor's default public network so agents can search and browse.
 
@@ -77,7 +77,7 @@ src/deepsearchqa/
 
 ```bash
 export GEMINI_API_KEY=...            # judge (not needed for the oracle)
-harbor run -d google/deepsearchqa                        # oracle
+DSQA_EXACT_MATCH_SHORTCUT=1 harbor run -d google/deepsearchqa   # oracle (no judge calls)
 harbor run -d google/deepsearchqa -a <agent> -m "<model>"
 harbor run -d google/deepsearchqa@parity -a <agent> -m "<model>"   # parity subset
 ```
@@ -85,15 +85,15 @@ harbor run -d google/deepsearchqa@parity -a <agent> -m "<model>"   # parity subs
 ### Using the job configuration
 
 ```bash
-harbor run -c src/deepsearchqa/run_deepsearchqa.yaml
+DSQA_EXACT_MATCH_SHORTCUT=1 harbor run -c src/deepsearchqa/run_deepsearchqa.yaml   # oracle
 ```
 
-The config defaults to the oracle agent; uncomment an agent block to switch.
+The config defaults to the oracle agent; uncomment an agent block to switch (and drop `DSQA_EXACT_MATCH_SHORTCUT=1` so answers are judged).
 
 ### Using a locally prepared dataset
 
 ```bash
-harbor run -p datasets/deepsearchqa                        # oracle
+DSQA_EXACT_MATCH_SHORTCUT=1 harbor run -p datasets/deepsearchqa   # oracle
 harbor run -p datasets/deepsearchqa -a <agent> -m "<model>"
 harbor job resume -p jobs/<job-dir>                        # resume (e.g. after judge errors)
 ```
@@ -137,16 +137,16 @@ Parity subset: 100 prompts (`--split parity`, stratified by answer type, seed 42
 | codex@0.172.0 | deepseek-ai/deepseek-v4.1-flash-1017 | F1 | 1 | 100 (11.1%) | — | 96.83 |
 | codex@0.172.0 | deepseek-ai/deepseek-v4.1-flash-1017 | fully_correct_rate | 1 | 100 (11.1%) | — | 89.00 |
 
-Per-run F1: original 95.33 / 93.67 / 92.61; Harbor 90.49 / 91.58 / 91.77. **The run ranges do not overlap** (gap of 0.84 points between the Harbor maximum and the original minimum). The paired per-prompt difference is −2.6 F1 points (bootstrap 95% CI −4.8 to −0.5), spread over 29 prompts that differ (21 lower on Harbor, 6 higher). What was checked:
+Per-run F1: original 95.33 / 93.67 / 92.61; Harbor 90.49 / 91.58 / 91.77. **The run ranges do not overlap** (gap of 0.84 points between the Harbor maximum and the original minimum). The paired per-prompt difference is −2.6 F1 points (bootstrap 95% CI −4.8 to −0.5), Averaging each prompt's F1 over its three runs, 21 prompts are lower on Harbor, 8 higher and 71 tied (raw counts, no threshold). What was checked:
 
 - **Judge.** Grading the original run-1 answers with the adapter's `grade.py` gives 95.45 vs 95.28 from FrontierAgent's judge (98 of 99 identical), so the gap is not on the grading side.
 - **Answer transfer.** The Harbor side's `answer.txt` equals the worker's final answer in 300 of 300 trials.
 - **Agent behavior.** Reasoning-runaway frequency, tool calls per question and durations are similar on both sides, with no consistent direction across runs.
 - **Malformed answers.** The one visible asymmetry: 4 Harbor trials (vs 0 original) ended with a malformed final answer (a one-line preamble, or leaked DSML tool-call markup) after FrontierAgent's reasoning-runaway fallback disabled thinking and the model replied without a tool call. This accounts for about 1 F1 point.
 
-Judge: `zai-org/glm-5.3-flash` on both sides (temperature 1, `max_tokens` 32768, `reasoning_effort` max) with the official autorater prompt. Gemini 2.5 Flash, the official autorater, is not available to new API keys. Agent timeouts (3600 s) score 0 on both sides; no trial was excluded (300 of 300 scored per side). The codex row is a generalization check (Harbor only, built-in web search disabled since the model is not served by OpenAI; the agent searches with `curl`). 2 of 100 codex trials (255, 641) exited when codex's context compaction called OpenAI's remote-compact endpoint, which the OpenAI-compatible gateway rejects; they wrote no answer and score 0.
+Judge: `zai-org/glm-5.3-flash` on both sides (temperature 1, `max_tokens` 32768, `reasoning_effort` max) with the official autorater prompt. Gemini 2.5 Flash, the official autorater, is not available to new API keys. Agent timeouts (3600 s) score 0 on both sides; no trial was excluded (300 of 300 scored per side). The codex row is a generalization check (Harbor only, built-in web search disabled since the model is not served by OpenAI; the agent searches with `curl`). 2 of 100 codex trials (255, 641) exited with a nonzero code when codex's context compaction called OpenAI's remote-compact endpoint, which the OpenAI-compatible gateway rejects. Trial 255 wrote no answer and scores 0; trial 641 had already written an answer, which was graded normally (F1 0.8). The reported 96.83 includes both.
 
-Oracle: 900/900 tasks at `reward` = 1.0, 0 exceptions (`harbor run -c src/deepsearchqa/run_deepsearchqa.yaml`, harbor 0.25.0). Note that every oracle trial is graded via the exact-match shortcut, so the oracle run does not exercise the LLM autorater.
+Oracle: 900/900 tasks at `reward` = 1.0, 0 exceptions (`harbor run -c src/deepsearchqa/run_deepsearchqa.yaml`, harbor 0.25.0). The oracle run uses `DSQA_EXACT_MATCH_SHORTCUT=1`, so every oracle trial is graded via the exact-match shortcut and does not exercise the LLM autorater; the parity and codex runs had the shortcut off.
 
 Links:
 - Original benchmark: https://www.kaggle.com/benchmarks/google/dsqa/leaderboard
@@ -179,7 +179,7 @@ export DSQA_JUDGE_MODEL=openai/zai-org/glm-5.3-flash OPENAI_API_KEY=... OPENAI_B
 harbor run -p datasets/deepsearchqa-parity -a deepsearchqa.parity.frontier_agent:DeepSearchQAFrontierAgent -n 4 -o jobs/parity-run1
 ```
 
-To re-grade a finished job's saved answers with the current judge settings: `python -m deepsearchqa.parity.regrade_harbor jobs/parity-run1/<timestamp>` (Harbor) or `run_original.py ... --regrade` (original).
+To re-grade a finished job's saved answers with the current judge settings: `python -m deepsearchqa.parity.regrade_harbor jobs/parity-run1/<timestamp>` (Harbor; works for any agent: it reads `agent/answer.txt` when the FrontierAgent wrapper wrote one, else the `response` saved in `verifier/grading_details.json`, and reports trials with neither as `missing_answer`) or `run_original.py ... --regrade` (original).
 
 Codex generalization run: `harbor run -p datasets/deepsearchqa-parity -a codex -m openai/deepseek-ai/deepseek-v4.1-flash-1017 --ak web_search=disabled -n 8` with the same judge variables.
 
@@ -190,9 +190,18 @@ Codex generalization run: `harbor run -p datasets/deepsearchqa-parity -a codex -
 - **Single-answer hedging.** The paper says that for Single Answer prompts, returning several candidates counts as a failure. The official autorater prompt and F1 formula (which this adapter reproduces) give partial F1 in that case (e.g. 1 correct + 1 extra → F1 0.667); `correct_with_extraneous` flags these cases, and `fully_correct` treats them as failures.
 - **Empty answers** (no file or empty file) score 0 on all metrics and count as `fully_incorrect`. Some third-party harnesses exclude empty responses from the F1 mean instead.
 - **Judge model matters.** The dataset card warns that a different autorater or prompt can change results significantly. Use `gemini-2.5-flash` for comparability; other models (via `DSQA_JUDGE_MODEL`) are for convenience only.
-- **Exact-match shortcut.** Responses that equal the gold answer after normalization skip the judge and get F1 = 1. The autorater would grade such responses as fully correct; set `DSQA_EXACT_MATCH_SHORTCUT=0` to always call the judge.
+- **Exact-match shortcut (oracle only).** Off by default. With `DSQA_EXACT_MATCH_SHORTCUT=1`, responses equal to the gold answer up to case and whitespace skip the judge and get F1 = 1. Punctuation is not normalized away, so `-5` never matches `5` (nor `1,000` `1000`); such answers always go to the judge. `tests/test_grade.py` covers these cases.
+- **Judge verdict parsing.** Correctness values should be JSON booleans. A quoted `"false"` (or `"no"`, `"0"`) counts as not found here; FrontierAgent's judge applies `bool()` and would count it as found. In the parity runs all 1,027 correctness values from the judge were booleans, so this did not affect the results. Covered by `tests/test_grade.py`.
 - **Web drift.** Answers reflect the web when the benchmark was built; later web changes can make some answers stale for live-search agents. This is inherent to the original benchmark.
 - **Timeouts.** Agent timeout is 3600 s per task. Verifier timeout is 3000 s, enough for 4 judge attempts even when the per-request judge timeout (`DSQA_JUDGE_HTTP_TIMEOUT`, default 180 s) is raised to 600 s for a slow judge endpoint.
+
+## Tests
+
+```bash
+cd src/deepsearchqa && uv run --with pytest pytest tests
+```
+
+Unit tests (no network, stubbed judge) for the grader (exact-match shortcut default and its sign/punctuation controls, verdict parsing, judge-model precedence, metrics), task generation (`answer_type` not in agent-visible files) and `parity/regrade_harbor.py` (answer source fallback, missing answers).
 
 ## Installation / Prerequisites
 

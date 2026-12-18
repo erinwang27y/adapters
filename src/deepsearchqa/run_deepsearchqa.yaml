@@ -10,7 +10,8 @@ environment:
   force_build: true
   delete: true
   # The judge reads GEMINI_API_KEY (default autorater: gemini-2.5-flash).
-  # Not needed for the oracle run.
+  # For the oracle run, set DSQA_EXACT_MATCH_SHORTCUT=1 on the host so no judge
+  # key is needed; leave it unset for agent runs so every answer is judged.
 agents:
   - name: oracle
   # Uncomment to run an agent (pin versions for parity):

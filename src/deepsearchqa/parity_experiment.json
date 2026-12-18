@@ -61,7 +61,7 @@
     "adapted_benchmark_size": 900,
     "parity_benchmark_size": 100,
     "number_of_runs": 1,
-    "notes": "Generalization run (Scenario 3 requirement): standard Harbor codex agent on the same 100-prompt parity subset, Harbor side only (no original-side counterpart exists). Model served via an OpenAI-compatible Responses endpoint; codex built-in web search disabled (web_search=disabled), so the agent searched with curl inside the task container. Same judge as the FrontierAgent parity (zai-org/glm-5.3-flash, temperature 1, max_tokens 32768, reasoning_effort max). 2 of 100 trials (255, 641) failed with NonZeroAgentExitCodeError when codex context compaction called the remote-compact endpoint, which the gateway rejects; they wrote no answer and score 0.",
+    "notes": "Generalization run (Scenario 3 requirement): standard Harbor codex agent on the same 100-prompt parity subset, Harbor side only (no original-side counterpart exists). Model served via an OpenAI-compatible Responses endpoint; codex built-in web search disabled (web_search=disabled), so the agent searched with curl inside the task container. Same judge as the FrontierAgent parity (zai-org/glm-5.3-flash, temperature 1, max_tokens 32768, reasoning_effort max). 2 of 100 trials (255, 641) ended with NonZeroAgentExitCodeError when codex context compaction called the remote-compact endpoint, which the gateway rejects. Trial 255 wrote no answer and scores 0; trial 641 had already written an answer, which the verifier graded normally (F1 0.8). The reported F1 includes both.",
     "original_parity_repo": "https://github.com/erinwang27y/FrontierAgent/tree/deepsearchqa-parity/deepsearchqa_parity",
     "adapter_pr": [
       "https://github.com/harbor-framework/adapters/pull/127"

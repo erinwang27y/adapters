@@ -190,7 +190,6 @@ class DeepSearchQAAdapter:
             "deepsearchqa",
             "deep-research",
             "web-search",
-            _slug(task.answer_type),
             _slug(task.problem_category),
         ]
         rendered = template.replace("{task_id}", task.source_id)
@@ -201,8 +200,7 @@ class DeepSearchQAAdapter:
         rendered = rendered.replace(
             'category = "deep-research"',
             f"category = {self._toml_string('deep-research')}\n"
-            f"problem_category = {self._toml_string(task.problem_category)}\n"
-            f"answer_type = {self._toml_string(task.answer_type)}",
+            f"problem_category = {self._toml_string(task.problem_category)}",
         )
         return rendered
 
