@@ -152,16 +152,21 @@ Links:
 - Original benchmark: https://www.kaggle.com/benchmarks/google/dsqa/leaderboard
 - Dataset: https://huggingface.co/datasets/google/deepsearchqa
 - Parity agent: https://github.com/ApodexAI/FrontierAgent (commit `0991a7a9f8cb39ad43939aa6fa8a039226a04ef1`)
-- Original-side parity runner: https://github.com/erinwang27y/FrontierAgent/tree/deepsearchqa-parity/deepsearchqa_parity
+- Original-side parity runner: https://github.com/erinwang27y/FrontierAgent/tree/f9c1347a1d4c33eb84c9dcf057a966fb97e371c6/deepsearchqa_parity (commit `f9c1347`)
 - Adapter PR: https://github.com/harbor-framework/adapters/pull/127
 - Dataset PR: https://github.com/harbor-framework/harbor-datasets/pull/309
 - Parity experiment artifacts: https://huggingface.co/datasets/erin0327/deepsearchqa-parity-experiments (`harborframework/parity-experiments` currently rejects uploads: it is over the Hub's 1,000,000-file limit)
 
 ### Reproduction
 
+**Code versions used in the reported runs.**
+- *Adapter (Harbor side, and the grader both sides share):* the run manifest (`original_parity/code_version.txt`) records adapters `931e0b8` plus uncommitted edits. A diff of those edits and a tarball of the adapter source were saved at run start. Every file in them is byte-identical to commit `e4fda28` (also to `71e8099` and `1b6d7a5`), so `e4fda28` is the tested adapter version. Later commits change the verifier defaults (exact-match shortcut off by default, judge-model precedence); with the parity settings below they grade the same way.
+- *Original-side runner:* `erinwang27y/FrontierAgent@f9c1347` (`deepsearchqa_parity/run_original.py`). Compared with the snapshot saved when original run 1 started, it differs only in the docstring's usage example and an opt-in `--regrade` flag (off by default; the run path is unchanged). Original runs 2 and 3 ran this version; original run 1's agent phase ran the snapshot and was then re-graded with `--regrade` under the final judge settings. FrontierAgent itself is unmodified `0991a7a` (the Docker image).
+
+
 Both sides need FrontierAgent's image built from commit `0991a7a9` (`docker build -t frontier-agent:0991a7a .` in the checkout) and a FrontierAgent `.env` with the agent model (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`), the judge (`JUDGE_API_KEY`, `JUDGE_BASE_URL`, `JUDGE_MODEL`), `WEB_SEARCH_PROVIDER=parallel` with its key, and `DSQA_JUDGE_TEMPERATURE=1`, `DSQA_JUDGE_MAX_TOKENS=32768`, `DSQA_JUDGE_REASONING_EFFORT=max`.
 
-Original side (run from a checkout of the [fork](https://github.com/erinwang27y/FrontierAgent/tree/deepsearchqa-parity/deepsearchqa_parity), branch `deepsearchqa-parity`, with FrontierAgent's virtualenv):
+Original side (run from a checkout of the [fork](https://github.com/erinwang27y/FrontierAgent/tree/f9c1347a1d4c33eb84c9dcf057a966fb97e371c6/deepsearchqa_parity) at commit `f9c1347`, with FrontierAgent's virtualenv):
 
 ```bash
 export FRONTIER_AGENT_IMAGE=frontier-agent:0991a7a FRONTIER_AGENT_ENV_FILE=$PWD/.env
