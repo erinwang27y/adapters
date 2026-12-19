@@ -90,6 +90,7 @@ class DeepSearchQAFrontierAgent(BaseAgent):
             "pipeline_error": result.get("error"),
             "duration_seconds": result.get("duration_seconds"),
             "openai_model": result.get("openai_model"),
+            "final_answer_recovery": result.get("recovery"),
         }
 
         exception = frontier_launcher.classify(result)
