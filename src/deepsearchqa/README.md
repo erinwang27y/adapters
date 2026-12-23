@@ -166,6 +166,16 @@ Links:
 
 Both sides need FrontierAgent's image built from commit `0991a7a9` (`docker build -t frontier-agent:0991a7a .` in the checkout) and a FrontierAgent `.env` with the agent model (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`), the judge (`JUDGE_API_KEY`, `JUDGE_BASE_URL`, `JUDGE_MODEL`), `WEB_SEARCH_PROVIDER=parallel` with its key, and `DSQA_JUDGE_TEMPERATURE=1`, `DSQA_JUDGE_MAX_TOKENS=32768`, `DSQA_JUDGE_REASONING_EFFORT=max`.
 
+The same `.env` also sets the final-answer recovery switch (see [Final-answer recovery](#final-answer-recovery-shared-worker)). It is passed to the worker container on both sides, so one line controls both:
+
+```bash
+# FrontierAgent .env
+DSQA_FINAL_ANSWER_RECOVERY=0   # published 3+3 runs (first round): recovery off
+DSQA_FINAL_ANSWER_RECOVERY=1   # new runs (second round): recovery on, both sides
+```
+
+Use exactly one of the two lines. The worker treats a missing line as `0`.
+
 Original side (run from a checkout of the [fork](https://github.com/erinwang27y/FrontierAgent/tree/f9c1347a1d4c33eb84c9dcf057a966fb97e371c6/deepsearchqa_parity) at commit `f9c1347`, with FrontierAgent's virtualenv):
 
 ```bash
@@ -184,15 +194,17 @@ export DSQA_JUDGE_MODEL=openai/zai-org/glm-5.3-flash OPENAI_API_KEY=... OPENAI_B
 harbor run -p datasets/deepsearchqa-parity -a deepsearchqa.parity.frontier_agent:DeepSearchQAFrontierAgent -n 4 -o jobs/parity-run1
 ```
 
+Second round (recovery on): set `DSQA_FINAL_ANSWER_RECOVERY=1` in the `.env` and run the same two commands with new output directories. Each trial's `frontier_result.json` records the `recovery` decision, so which round a trial came from can be checked after the fact.
+
 To re-grade a finished job's saved answers with the current judge settings: `python -m deepsearchqa.parity.regrade_harbor jobs/parity-run1/<timestamp>` (Harbor; works for any agent: it reads `agent/answer.txt` when the FrontierAgent wrapper wrote one, else the `response` saved in `verifier/grading_details.json`, and reports trials with neither as `missing_answer`) or `run_original.py ... --regrade` (original).
 
 Codex generalization run: `harbor run -p datasets/deepsearchqa-parity -a codex -m openai/deepseek-ai/deepseek-v4.1-flash-1017 --ak web_search=disabled -n 8` with the same judge variables.
 
 ### Final-answer recovery (shared worker)
 
-To remove those non-answers on both sides, the shared worker (`parity/frontier_worker.py`, run unchanged by both sides) has a final-answer recovery step (`parity/final_answer_recovery.py`). A final answer counts as a non-answer if it is empty, contains tool-call markup, or is a short reply that ends in a plan ("Let me verify ..."). For such answers, the worker sends one extra request to the same agent model with thinking off and tools disabled (`tool_choice: "none"`). The request carries the agent's own conversation (system and task messages plus the most recent turns, up to about 150k characters) and asks for the final answer now. The recovered text is used only if it passes the same check; otherwise the original answer is kept. The decision and attempts are recorded under `recovery` in each trial's `frontier_result.json`. Agent timeouts are unaffected, because the worker is stopped before it gets there.
+To remove those non-answers on both sides, the shared worker (`parity/frontier_worker.py`, run unchanged by both sides) has a final-answer recovery step (`parity/final_answer_recovery.py`). A final answer counts as a non-answer if it is empty, contains tool-call markup, or is a short reply that ends in a plan ("Let me verify ..."). For such answers, the worker sends exactly one extra request to the same agent model, with thinking off and tools disabled (`tool_choice: "none"`). There is no retry: the HTTP client's own retries are also disabled (`max_retries=0`). The request carries the agent's own conversation (system and task messages plus the most recent turns, up to about 150k characters) and asks for the final answer now. The recovered text is used only if it passes the same check. Otherwise, or if the request fails, the original answer is graded. The decision and the single request's outcome are recorded under `recovery` in each trial's `frontier_result.json`. Agent timeouts are unaffected, because the worker is stopped before it gets there.
 
-Checked against the saved answers of the first 3+3 runs, the check flags exactly the 5 non-answers above and no real answer. A live recovery on the 4 Harbor non-answers produced a full answer each time (3–6 s, one request each). This step changes FrontierAgent's stock behavior and was not used in the first runs. Set `DSQA_FINAL_ANSWER_RECOVERY=0` in FrontierAgent's `.env` (passed to the worker container) to turn it off.
+Checked against the saved answers of the first 3+3 runs, the check flags exactly the 5 non-answers above and no real answer. A live recovery on the 4 Harbor non-answers produced a full answer each time (3–6 s, one request each). This step changes FrontierAgent's stock behavior and was not used in the first runs. It is off unless `DSQA_FINAL_ANSWER_RECOVERY=1` is set in FrontierAgent's `.env` (see Reproduction).
 
 ## Notes & Caveats
 

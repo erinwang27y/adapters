@@ -26,8 +26,11 @@ Final-answer recovery (``final_answer_recovery.py``): if FrontierAgent's final
 answer is empty, tool-call markup, or a one-line plan (turn cap reached
 mid-tool-use, or a persisted reasoning runaway), the worker makes one extra
 tool-less request to the same model with the agent's own conversation and uses
-that answer if it passes the same check. This step is part of the shared worker,
-so it runs identically on both sides. Disable with ``DSQA_FINAL_ANSWER_RECOVERY=0``.
+that answer if it passes the same check (exactly one request, no retry). This
+step is part of the shared worker, so it runs identically on both sides. It is
+OFF by default, which reproduces the first published 3+3 runs; set
+``DSQA_FINAL_ANSWER_RECOVERY=1`` in FrontierAgent's ``.env`` (passed to this
+container on both sides) to turn it on.
 
 Output: a JSON file with ``predicted`` (the answer to grade), ``predicted_agent``
 (FrontierAgent's final answer, verbatim), ``recovery``, ``error`` and
@@ -97,7 +100,7 @@ async def _run(args: argparse.Namespace) -> dict:
     predicted_agent = answer_file.read_text(encoding="utf-8") if answer_file.exists() else ""
     predicted = predicted_agent
     recovery = None
-    if error is None and os.environ.get("DSQA_FINAL_ANSWER_RECOVERY", "1") != "0":
+    if error is None and os.environ.get("DSQA_FINAL_ANSWER_RECOVERY", "0") == "1":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from final_answer_recovery import recover_final_answer
 

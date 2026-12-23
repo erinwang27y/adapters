@@ -148,21 +148,36 @@ def test_recovered_answer_replaces_non_answer(tmp_path):
     assert (agent_dir / "final_answer_recovered.txt").read_text() == rec["answer"]
 
 
-def test_failed_recovery_keeps_original(tmp_path):
+def test_exactly_one_request_no_retry(tmp_path):
+    # Reviewer's case: a stub that returns "" first and a valid answer second.
+    # Only the first reply is ever requested; it is rejected and the original kept.
     agent_dir = _agent_dir(tmp_path, _trajectory(1, {"role": "assistant", "content": DSML_347}))
-    replies = iter(["", RuntimeError("gateway down")])
+    replies = iter(["", "A valid answer that must never be requested."])
+    calls = []
 
     def complete(messages, tools):
-        r = next(replies)
-        if isinstance(r, Exception):
-            raise r
-        return r
+        calls.append(1)
+        return next(replies)
 
     rec = far.recover_final_answer(agent_dir, DSML_347, complete)
+    assert len(calls) == 1
     assert not rec["applied"] and rec["answer"] == DSML_347
-    assert rec["attempts"][0] == {"chars": 0, "rejected": "empty"}
-    assert "gateway down" in rec["attempts"][1]["error"]
+    assert rec["request"] == {"chars": 0, "rejected": "empty"}
     assert not (agent_dir / "final_answer_recovered.txt").exists()
+
+
+def test_failed_request_keeps_original(tmp_path):
+    agent_dir = _agent_dir(tmp_path, _trajectory(1, {"role": "assistant", "content": DSML_347}))
+    calls = []
+
+    def complete(messages, tools):
+        calls.append(1)
+        raise RuntimeError("gateway down")
+
+    rec = far.recover_final_answer(agent_dir, DSML_347, complete)
+    assert len(calls) == 1
+    assert not rec["applied"] and rec["answer"] == DSML_347
+    assert "gateway down" in rec["request"]["error"]
 
 
 def test_missing_trajectory_keeps_original(tmp_path):
@@ -180,7 +195,8 @@ def test_request_disables_thinking_and_tool_calls(monkeypatch):
             return type("R", (), {"choices": [type("C", (), {"message": msg})()]})()
 
     class FakeOpenAI:
-        def __init__(self, **_):
+        def __init__(self, **kwargs):
+            captured["client"] = kwargs
             self.chat = type("Chat", (), {"completions": FakeCompletions()})()
 
     monkeypatch.setitem(sys.modules, "openai", type("mod", (), {"OpenAI": FakeOpenAI}))
@@ -189,3 +205,13 @@ def test_request_disables_thinking_and_tool_calls(monkeypatch):
     assert captured["tool_choice"] == "none"
     assert captured["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
     assert captured["model"] == "deepseek-test" and captured["max_tokens"] == far.MAX_TOKENS
+    assert captured["client"]["max_retries"] == 0
+
+
+# ------------------------------------------------------------------ worker switch
+WORKER = Path(__file__).resolve().parents[1] / "src/deepsearchqa/parity/frontier_worker.py"
+
+
+def test_worker_recovery_is_off_unless_enabled():
+    src = WORKER.read_text()
+    assert 'os.environ.get("DSQA_FINAL_ANSWER_RECOVERY", "0") == "1"' in src

@@ -9,12 +9,14 @@ final answer, on either side of the parity experiment:
 * a reasoning runaway persists after FrontierAgent's resamples: the model
   replies with a one-line plan ("Let me verify ...") and no tool call.
 
-When the final answer looks like one of these, the worker makes ONE extra,
-tool-less request, with thinking off, to the same agent model with the agent's own conversation
-(``trajectories/*.json``) and a short "answer now" message. The recovered text
-replaces the final answer only if it passes the same check. Everything here is
-deterministic given the trajectory, and ``frontier_worker.py`` runs it
-identically on both sides.
+When the final answer looks like one of these, the worker makes exactly one
+extra request (no retry, also none inside the HTTP client) to the same agent
+model, with thinking off and tools disabled, carrying the agent's own
+conversation (``trajectories/*.json``) and a short "answer now" message. The
+recovered text replaces the final answer only if it passes the same check;
+otherwise, or if the request fails, the original answer is graded. The step is
+off unless ``DSQA_FINAL_ANSWER_RECOVERY=1`` (see ``frontier_worker.py``), which
+runs it identically on both sides.
 
 Standard library only at import time; ``openai`` (a FrontierAgent dependency)
 is imported lazily so the module can be unit-tested without it.
@@ -45,7 +47,6 @@ MAX_TOKENS = 8_192
 # Thinking off for the recovery turn, the way FrontierAgent itself turns it off
 # (summary_llm.py): with thinking on, a runaway can consume the whole budget again.
 EXTRA_BODY = {"chat_template_kwargs": {"enable_thinking": False}}
-MAX_ATTEMPTS = 2
 
 RECOVERY_PROMPT = (
     "Your previous reply was not a final answer, and no more tool calls are available. "
@@ -144,6 +145,7 @@ def _default_complete(messages: list[dict], tools: list | None) -> str:
         api_key=os.environ.get("OPENAI_API_KEY"),
         base_url=os.environ.get("OPENAI_BASE_URL") or None,
         timeout=600,
+        max_retries=0,  # exactly one request: no client-side retries
     )
     kwargs: dict[str, Any] = {
         "model": os.environ["OPENAI_MODEL"],
@@ -184,18 +186,16 @@ def recover_final_answer(
         record["error"] = str(exc)
         return record
     record["context_messages"] = len(messages)
-    attempts = []
-    for _ in range(MAX_ATTEMPTS):
-        try:
-            text = complete(messages, trajectory.get("tools"))
-        except Exception as exc:  # recorded; the original answer is kept
-            attempts.append({"error": f"{type(exc).__name__}: {exc}"})
-            continue
-        problem = needs_recovery(text)
-        attempts.append({"chars": len(text), "rejected": problem})
-        if problem is None:
-            record.update(applied=True, answer=text.strip())
-            (agent_dir / "final_answer_recovered.txt").write_text(text.strip(), encoding="utf-8")
-            break
-    record["attempts"] = attempts
+    # Exactly one request. Whatever it returns is either accepted (passes the
+    # same check) or discarded; there is no second request.
+    try:
+        text = complete(messages, trajectory.get("tools"))
+    except Exception as exc:  # recorded; the original answer is kept
+        record["request"] = {"error": f"{type(exc).__name__}: {exc}"}
+        return record
+    problem = needs_recovery(text)
+    record["request"] = {"chars": len(text), "rejected": problem}
+    if problem is None:
+        record.update(applied=True, answer=text.strip())
+        (agent_dir / "final_answer_recovered.txt").write_text(text.strip(), encoding="utf-8")
     return record
