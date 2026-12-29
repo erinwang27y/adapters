@@ -55,6 +55,60 @@
   },
   {
     "adapter_name": "deepsearchqa",
+    "agent": "frontier-agent@0991a7a",
+    "model": "deepseek-ai/deepseek-v4.1-flash-1017",
+    "date": "2026-12-23",
+    "adapted_benchmark_size": 900,
+    "parity_benchmark_size": 100,
+    "number_of_runs": 3,
+    "notes": "Second round (recovery on). Same setup as the first FrontierAgent entry (agent, image, launcher, prompt, parity subset, judge and settings, 4 concurrent trials per side, both sides launched at the same time), with one change: DSQA_FINAL_ANSWER_RECOVERY=1 in FrontierAgent's .env, which turns on the final-answer recovery step in the shared worker on both sides (adapters 78a28e0; see README, Final-answer recovery). Every trial that finished has a non-null recovery record (Harbor 300/300, original 299/300). Recovery triggered and was applied on 2 Harbor and 4 original trials, all 'unfinished', one request each, and every recovered answer still scored F1 0 (5 of the 6 are prompt 267), so recovery changed no score in this round. Agent timeouts (3600 s) score F1 0: 1 trial (original run 3, prompt 347); no trial was excluded (300/300 scored per side). Result: run ranges do NOT overlap, in the opposite direction from the first round (original max 92.14 vs Harbor min 93.41; paired per-prompt difference +2.6 F1 points, bootstrap 95% CI [0.0, 5.4]; 21 prompts higher on Harbor, 10 lower, 69 tied). Pooled over both rounds (6 runs per side), F1 is 92.74 ± 0.66 original vs 92.72 ± 0.72 Harbor, paired difference -0.02 (95% CI [-1.6, 1.6]). During run 3 the host Mac went into low-power sleep for about 13.6 h (battery at 1%); both sides were suspended together and the agent's own timer does not count the sleep. The 4 trials per side that spanned the sleep scored F1 0.92 (Harbor) and 0.38 (original) vs 0.93 and 0.53 on the same prompts in runs 1-2, at most about 0.6 points on original run 3.",
+    "original_parity_repo": "https://github.com/erinwang27y/FrontierAgent/tree/f9c1347a1d4c33eb84c9dcf057a966fb97e371c6/deepsearchqa_parity",
+    "adapter_pr": [
+      "https://github.com/harbor-framework/adapters/pull/127"
+    ],
+    "dataset_pr": [
+      "https://github.com/harbor-framework/harbor-datasets/pull/309"
+    ],
+    "parity_pr": [
+      "https://huggingface.co/datasets/erin0327/deepsearchqa-parity-experiments"
+    ],
+    "metrics": [
+      {
+        "benchmark_name": "DeepSearchQA",
+        "metric": "f1",
+        "original": "91.61 ± 0.52",
+        "harbor": "94.17 ± 0.59",
+        "original_runs": [
+          92.14,
+          92.13,
+          90.57
+        ],
+        "harbor_runs": [
+          95.34,
+          93.75,
+          93.41
+        ]
+      },
+      {
+        "benchmark_name": "DeepSearchQA",
+        "metric": "fully_correct_rate",
+        "original": "78.67 ± 1.45",
+        "harbor": "84.33 ± 0.88",
+        "original_runs": [
+          81.0,
+          79.0,
+          76.0
+        ],
+        "harbor_runs": [
+          86.0,
+          83.0,
+          84.0
+        ]
+      }
+    ]
+  },
+  {
+    "adapter_name": "deepsearchqa",
     "agent": "codex@0.172.0",
     "model": "deepseek-ai/deepseek-v4.1-flash-1017",
     "date": "2026-11-23",
