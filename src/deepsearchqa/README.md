@@ -170,11 +170,13 @@ The same `.env` also sets the final-answer recovery switch (see [Final-answer re
 
 ```bash
 # FrontierAgent .env
-DSQA_FINAL_ANSWER_RECOVERY=0   # published 3+3 runs (first round): recovery off
-DSQA_FINAL_ANSWER_RECOVERY=1   # new runs (second round): recovery on, both sides
+# Published 3+3 runs (first round): recovery off.
+DSQA_FINAL_ANSWER_RECOVERY=0
+# New runs (second round): recovery on, both sides.
+DSQA_FINAL_ANSWER_RECOVERY=1
 ```
 
-Use exactly one of the two lines. The worker treats a missing line as `0`.
+Use exactly one of the two value lines. The worker treats a missing line as `0`. Keep comments on their own lines: Docker's `--env-file` does not strip a trailing comment, so `DSQA_FINAL_ANSWER_RECOVERY=1   # ...` passes the whole string as the value and leaves recovery off.
 
 Original side (run from a checkout of the [fork](https://github.com/erinwang27y/FrontierAgent/tree/f9c1347a1d4c33eb84c9dcf057a966fb97e371c6/deepsearchqa_parity) at commit `f9c1347`, with FrontierAgent's virtualenv):
 
